@@ -152,7 +152,8 @@ export async function GET(_request: Request) {
 
 Set `autoDoc: true` to generate basic operations for App Router `route.ts` files.
 The path is derived from the route directory, dynamic segments such as `[id]`
-become `{id}`, and exported HTTP handlers such as `GET` and `POST` become
+become `{id}`, route groups `(admin)` and private folders `_lib` are left out
+of the path or skipped, and exported HTTP handlers such as `GET` and `POST` become
 operations. Generated operations include a default successful response; use a
 manual `@swagger` block when an endpoint needs request, response, or other
 operation metadata. Manual operations take precedence over generated ones.

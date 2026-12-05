@@ -1,0 +1,9 @@
+{
+  // Typechecks the oracle files: Vitest strips their types without checking.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "types": ["node"]
+  },
+  "include": ["src", "types", "test/**/*.oracle.ts"]
+}

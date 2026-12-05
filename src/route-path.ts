@@ -2,14 +2,19 @@
  * Translate a Next.js route directory into OpenAPI paths.
  *
  * Owns all Next.js folder conventions in one place: the app/pages root,
- * route groups `(…)`, parallel routes `@…`, dynamic segments `[id]`,
- * catch-alls `[...slug]`, and optional catch-alls `[[...slug]]`.
+ * private folders `_…`, route groups `(…)`, parallel routes `@…`, dynamic
+ * segments `[id]`, catch-alls `[...slug]`, and optional catch-alls
+ * `[[...slug]]`.
  */
 export function routeToOpenApiPaths(
   apiFolder: string,
   routeSegments: string[]
 ): string[] {
   const segments = [...getApiSegments(apiFolder), ...routeSegments];
+  // A private folder opts itself and its subfolders out of routing.
+  if (segments.some((segment) => segment.startsWith('_'))) {
+    return [];
+  }
   const isOptionalCatchAll = (segment: string) =>
     segment.startsWith('[[...') && segment.endsWith(']]');
   const pathSegments = segments.filter(
@@ -39,6 +44,12 @@ export function routeToOpenApiPaths(
 
 function getApiSegments(apiFolder: string): string[] {
   const normalizedFolder = apiFolder.split(/[\\/]/).filter(Boolean);
+  // The router root is the leading `app` or `pages` folder, optionally under
+  // `src`; any later folder with that name is an ordinary URL segment.
+  const leadingIndex = normalizedFolder[0] === 'src' ? 1 : 0;
+  if (['app', 'pages'].includes(normalizedFolder[leadingIndex] ?? '')) {
+    return normalizedFolder.slice(leadingIndex + 1);
+  }
   const appIndex = normalizedFolder.lastIndexOf('app');
   const pagesIndex = normalizedFolder.lastIndexOf('pages');
   const routeRootIndex = Math.max(appIndex, pagesIndex);

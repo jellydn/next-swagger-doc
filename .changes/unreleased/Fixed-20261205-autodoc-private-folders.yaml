@@ -1,0 +1,3 @@
+kind: Fixed
+body: '`autoDoc` no longer documents routes in private `_folder` directories, and an `app` or `pages` folder inside `apiFolder` (for example `app/api/app`) stays in the path'
+time: 2026-12-05T10:00:00.000000+08:00

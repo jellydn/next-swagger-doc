@@ -39,7 +39,7 @@
     "release:version": "bumpp --release conventional --yes --commit \"chore: release v%s\" --tag \"v%s\" --push",
     "start": "pkgroll --watch",
     "test": "vitest run",
-    "test:gaps": "oracle-gaps --package . --source src/auto-doc.ts,src/route-path.ts,src/route-parser.ts --config vitest.oracle.config.ts",
+    "test:gaps": "oracle-gaps --package . --source src/auto-doc.ts,src/route-path.ts,src/route-parser.ts,src/merge-auto-doc.ts --config vitest.oracle.config.ts",
     "test:oracles": "vitest run --config vitest.oracle.config.ts",
     "test:ui": "vitest --ui",
     "typecheck:oracles": "tsc -p tsconfig.oracles.json",

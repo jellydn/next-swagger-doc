@@ -157,6 +157,10 @@ of the path or skipped, and exported HTTP handlers such as `GET` and `POST` beco
 operations. Generated operations include a default successful response; use a
 manual `@swagger` block when an endpoint needs request, response, or other
 operation metadata. Manual operations take precedence over generated ones.
+A manual path that only renames parameters (`/api/users/{userId}` for
+`app/api/users/[id]`) replaces the generated path, and generated operations
+use its parameter names. A manual operation without `responses` or path
+parameters gets them from the generated operation.
 
 ```javascript
 const spec = createSwaggerSpec({

@@ -20,6 +20,8 @@ jobs:
       # Corepack may not support pnpm 12, so run the pinned pnpm through npm (AGENTS.md "Setup").
       - name: Install
         run: npm exec --yes --package=pnpm@12.16.1 -- pnpm install --frozen-lockfile
+      - name: Run unit tests
+        run: npm exec --yes --package=pnpm@12.16.1 -- pnpm test
       - name: Typecheck oracle files
         run: npm exec --yes --package=pnpm@12.16.1 -- pnpm typecheck:oracles
       - name: Run oracles

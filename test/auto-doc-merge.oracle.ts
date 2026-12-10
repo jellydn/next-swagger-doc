@@ -13,6 +13,10 @@ spec.paths['/api/users/{userId}'].get // → that description, a default 200 res
 spec.paths['/api/users/{userId}'].post.parameters // → [] (the path item declares it)
 // JSDoc documents /api/users/{a}, then /api/users/{b}
 spec.paths // → '/api/users/{a}' only
+// routes app/api/users/[id] (GET) and app/api/users/[...all] (DELETE), no JSDoc
+spec.paths // → only '/api/users/{all}': get and delete, both with path parameter 'all'
+// manual get declares { $ref: '#/components/parameters/UserId' }, which is in: path, name: userId
+spec.paths['/api/users/{userId}'].get.parameters // → [that $ref], with no second userId
 ```
 
 A manual `/api/users/{userId}` and a generated `/api/users/{id}` look like two
@@ -22,32 +26,40 @@ name wins, and what happens to the generated POST? The manual name wins, and
 the POST stays, renamed.
 
 Three parts decide the answer. The shape: a path with every `{name}` replaced
-by `{}`; paths with one shape are one path. The winner: the first manual path
-of a shape, in the order swagger-jsdoc reads the JSDoc; a later manual path of
-that shape is left out. The source of each method: the manual operation, the
-manual operation with its missing required fields filled, or the generated
-operation renamed to the winner's parameter names.
+by `{}`; paths with one shape are one path, and so are route folders with one
+shape, such as `users/[id]` and `users/[...all]`. The winner: the first manual
+path of a shape, in the order swagger-jsdoc reads the JSDoc; a later manual
+path of that shape is left out. Without one, the generated template that
+sorts first wins, and its route folder's operation wins a method that both
+folders export. The source of each method: the manual operation, the manual
+operation with its missing required fields filled, or the generated
+operation renamed to the winner's parameter names. A parameter is declared
+when it is written inline or as a local `#/components/parameters/...` `$ref`,
+which counts as the `in` and `name` of the component it points to.
 
 The laws. Template match: the spec has one path per shape, with the winner's
-template when a manual path has that shape, else the generated one. Manual
+template when a manual path has that shape, else the first generated one. Manual
 fields win: every field a manual operation writes is in the spec as written,
 and its own parameters come first. Required fields are filled: for an
 exported method, a manual operation without `responses` gets the generated
 default response, and each `{name}` that neither the operation nor the manual
 path item declares gets a required string path parameter, after the manual
-ones. Generated fills the rest: every exported method without a manual
-operation has the generated operation, with one path parameter per `{name}`
+ones. Generated fills the rest: every method that a route folder of the shape
+exports and that has no manual operation has the generated operation, with one path parameter per `{name}`
 of the winner's template, in order, except names that the manual path item
 declares. Manual path-level fields are kept as written. No throw: the call
 returns.
 
 How the oracle knows. Histories build a real tree: route files at
 `users`, `users/[id]`, and `users/[id]/posts/[postId]` that export a subset of
-five methods, and one `app/api/docs.ts` whose single JSDoc block holds up to
+five methods, and twin folders `users/[...name]` and
+`users/[id]/posts/[...name]` whose catch-all name, `all` or `slug`, sorts
+before or after the original, and one `app/api/docs.ts` whose single JSDoc block holds up to
 three manual path items, written as JSON (YAML flow style). Each item picks a
 shape, original or renamed parameters, path-level parameters and summary, and
 per method an operation with or without `summary`, `responses`, and declared
-parameters. A path-level list may hold a stray `null` entry, which a lone
+parameters, each list written inline or as `$ref`s that the definition's
+`components.parameters` resolves. A path-level list may hold a stray `null` entry, which a lone
 `- ` in YAML gives. A manual-only `/api/health` may be added. The driver stubs
 `process.cwd` (worker threads forbid `process.chdir`) and records `paths`.
 The model works only from the plan.
@@ -56,13 +68,21 @@ Limits: the generated `summary` text is not promised, and a generated response
 is checked as one `200` entry with a string description, not its text.
 Manual paths in different JSDoc blocks or files, whose read order follows the
 glob, are not generated. A trailing-slash manual path and a `$ref` path item
-are not decided, so they are not generated. Parameters declared through
-`$ref` are not generated. Only GET, POST, PUT, PATCH, and DELETE are used.
+are not decided, so they are not generated. A `$ref` outside
+`#/components/parameters`, or to a missing component, is not generated: it
+declares nothing. Twin folders with two catch-alls at one level are not
+generated, because Next.js rejects them. Only GET, POST, PUT, PATCH, and
+DELETE are used.
 
 Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-05: a manual path that
 renames parameters, and generated operations that override manual path-level
 parameters, are bugs; a manual operation gets its missing required fields
 from the generated one; the first manual path of a shape wins.
+Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-10: route folders with
+one shape give one path with the union of their methods, the first template
+in sorted order wins, and the first file wins a method that both export; a
+local `#/components/parameters/...` `$ref` declares the (name, in) of its
+component.
 */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -78,9 +98,9 @@ import fc from 'fast-check';
 import { createSwaggerSpec } from '../src/index';
 
 const AUTHORITY =
-  'README.md "Automatic App Router Documentation": "Manual operations take precedence over generated ones"; OpenAPI 3.0.3 Paths Object and Path Templating; decision by Huynh Duc Dung (GitHub jellydn), 2026-12-05';
+  'README.md "Automatic App Router Documentation": "Manual operations take precedence over generated ones"; OpenAPI 3.0.3 Paths Object and Path Templating; decisions by Huynh Duc Dung (GitHub jellydn), 2026-12-05 and 2026-12-10';
 const LIMITS =
-  'Generated summary text and response text are not promised; manual paths come from one JSDoc block; no trailing-slash, $ref path item, or $ref parameter; five methods only.';
+  'Generated summary text and response text are not promised; manual paths come from one JSDoc block; no trailing-slash or $ref path item; $ref parameters only to existing #/components/parameters; five methods only.';
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 type Method = (typeof METHODS)[number];
@@ -98,18 +118,33 @@ const SHAPES = [
   },
 ] as const;
 
-type ManualOp = { summary: boolean; responses: boolean; declares: boolean[] };
+type ManualOp = {
+  summary: boolean;
+  responses: boolean;
+  declares: boolean[];
+  /** Declared parameters are written as `$ref` to `#/components/parameters`. */
+  refs: boolean;
+};
 type ManualItem = {
   shape: number;
   renamed: boolean;
   pathDeclares: boolean[];
+  pathRefs: boolean;
   pathSummary: boolean;
   /** A stray `- ` in the YAML list: a null path-level parameter entry. */
   strayEntry: boolean;
   ops: Record<Method, ManualOp | null>;
 };
+/** The catch-all name of a twin folder: `all` sorts before the shape's names, `slug` after. */
+type TwinName = 'all' | 'slug';
 type History = {
   exports: (Method[] | null)[];
+  /**
+   * Methods of a twin route folder per shape, whose last dynamic segment is
+   * `[...name]`: `users/[...all]` beside `users/[id]`. Shape 0 has none.
+   */
+  twins: (Method[] | null)[];
+  twinName: TwinName;
   manual: ManualItem[];
   health: boolean;
 };
@@ -119,12 +154,14 @@ const manualOp: fc.Arbitrary<ManualOp> = fc.record({
   summary: fc.boolean(),
   responses: fc.boolean(),
   declares: twoFlags,
+  refs: fc.boolean(),
 });
 const opOrNull = fc.option(manualOp, { nil: null });
 const manualItem: fc.Arbitrary<ManualItem> = fc.record({
   shape: fc.integer({ min: 0, max: SHAPES.length - 1 }),
   renamed: fc.boolean(),
   pathDeclares: twoFlags,
+  pathRefs: fc.boolean(),
   pathSummary: fc.boolean(),
   strayEntry: fc.boolean(),
   ops: fc.record({
@@ -135,11 +172,16 @@ const manualItem: fc.Arbitrary<ManualItem> = fc.record({
     delete: opOrNull,
   }),
 });
+const methodsOrNull = fc.option(fc.subarray([...METHODS], { minLength: 1 }), {
+  nil: null,
+});
 const historyArbitrary: fc.Arbitrary<History> = fc.record({
-  exports: fc.array(
-    fc.option(fc.subarray([...METHODS], { minLength: 1 }), { nil: null }),
-    { minLength: SHAPES.length, maxLength: SHAPES.length }
-  ),
+  exports: fc.array(methodsOrNull, {
+    minLength: SHAPES.length,
+    maxLength: SHAPES.length,
+  }),
+  twins: fc.tuple(fc.constant(null), methodsOrNull, methodsOrNull),
+  twinName: fc.constantFrom('all' as const, 'slug' as const),
   manual: fc.array(manualItem, { maxLength: 3 }),
   health: fc.boolean(),
 });
@@ -157,6 +199,8 @@ type PlannedItem = {
 };
 type Plan = {
   exports: (Method[] | null)[];
+  twins: (Method[] | null)[];
+  twinName: TwinName;
   manual: PlannedItem[];
   /** The manual paths object, in JSDoc order. */
   jsdoc: Json;
@@ -172,6 +216,12 @@ const pathParameter = (name: string, type: string) => ({
   required: true,
   schema: { type },
 });
+/** The local `$ref` the driver's definition resolves to `pathParameter(name, 'integer')`. */
+const parameterRef = (name: string) => ({
+  $ref: `#/components/parameters/path-${name}`,
+});
+const declare = (names: string[], refs: boolean) =>
+  names.map((n) => (refs ? parameterRef(n) : pathParameter(n, 'integer')));
 
 function resolve(history: History): Plan {
   const manual: PlannedItem[] = [];
@@ -190,7 +240,7 @@ function resolve(history: History): Plan {
     const item: Json = {};
     if (pathDeclared.length > 0 || entry.strayEntry) {
       item.parameters = [
-        ...pathDeclared.map((n) => pathParameter(n, 'integer')),
+        ...declare(pathDeclared, entry.pathRefs),
         ...(entry.strayEntry ? [null] : []),
       ];
     }
@@ -212,7 +262,7 @@ function resolve(history: History): Plan {
         op.responses = { 404: { description: 'not found' } };
       }
       if (declared.length > 0) {
-        op.parameters = declared.map((n) => pathParameter(n, 'integer'));
+        op.parameters = declare(declared, spec.refs);
       }
       item[method] = op;
       ops[method] = { op, declared };
@@ -232,7 +282,13 @@ function resolve(history: History): Plan {
   if (history.health) {
     jsdoc['/api/health'] = { get: { description: 'health' } };
   }
-  return { exports: [...history.exports], manual, jsdoc };
+  return {
+    exports: [...history.exports],
+    twins: [...history.twins],
+    twinName: history.twinName,
+    manual,
+    jsdoc,
+  };
 }
 
 // ---------- Model ----------
@@ -250,6 +306,35 @@ type Expected = Record<string, ExpectedPath>;
 
 const shapeKey = (path: string) => path.replace(/\{[^}]*\}/g, '{}');
 
+/** A twin folder's parameter names: the last one is its catch-all name. */
+const twinNames = (shape: number, twinName: TwinName) => [
+  ...SHAPES[shape].names.slice(0, -1),
+  twinName,
+];
+
+/**
+ * The generated path of a shape: route folders of one shape are one path
+ * with the union of their methods, and the folder whose template sorts first
+ * gives the names (decision by jellydn, 2026-12-10).
+ */
+function generatedOf(plan: Plan, shape: number) {
+  const folders = [
+    { names: [...SHAPES[shape].names], methods: plan.exports[shape] ?? [] },
+    {
+      names: twinNames(shape, plan.twinName),
+      methods: plan.twins[shape] ?? [],
+    },
+  ].filter((folder) => folder.methods.length > 0);
+  const [first] = [...folders].sort((a, b) =>
+    templateOf(shape, a.names) < templateOf(shape, b.names) ? -1 : 1
+  );
+  return {
+    names: first?.names ?? [...SHAPES[shape].names],
+    methods: METHODS.filter((m) => folders.some((f) => f.methods.includes(m))),
+    folders: folders.length,
+  };
+}
+
 function model(plan: Plan): Expected {
   const expected: Expected = {};
   // The winner: the first manual path of each shape, in JSDoc order.
@@ -259,13 +344,14 @@ function model(plan: Plan): Expected {
       winners.set(item.shape, item);
     }
   }
-  SHAPES.forEach((shape, index) => {
-    const exported = plan.exports[index] ?? [];
+  SHAPES.forEach((_, index) => {
+    const generated = generatedOf(plan, index);
+    const exported = generated.methods;
     const winner = winners.get(index);
     if (!winner && exported.length === 0) {
       return;
     }
-    const names = winner?.names ?? [...shape.names];
+    const names = winner?.names ?? generated.names;
     const pathDeclared = winner?.pathDeclared ?? [];
     const path: ExpectedPath = {
       fields: Object.fromEntries(
@@ -325,6 +411,13 @@ function model(plan: Plan): Expected {
 
 // ---------- Driver ----------
 
+/** Every `parameterRef(name)` resolves here to `pathParameter(name, 'integer')`. */
+const COMPONENT_PARAMETERS = Object.fromEntries(
+  [
+    ...new Set(SHAPES.flatMap((shape) => [...shape.names, ...shape.renamed])),
+  ].map((name) => [`path-${name}`, pathParameter(name, 'integer')])
+);
+
 function driver(
   plan: Plan,
   observe: (checkpoint: string, value: unknown) => void
@@ -332,23 +425,30 @@ function driver(
   const root = mkdtempSync(join(tmpdir(), 'nsd-merge-'));
   const processCwd = process.cwd;
   try {
-    plan.exports.forEach((methods, index) => {
+    const writeRoute = (segments: string[], methods: Method[] | null) => {
       if (!methods) {
         return;
       }
-      const directory = join(
-        root,
-        'app/api',
-        ...templateOf(index, SHAPES[index].names)
-          .slice('/api/'.length)
-          .split('/')
-          .map((s) => s.replace(/^\{(.+)\}$/, '[$1]'))
-      );
+      const directory = join(root, 'app/api', ...segments);
       mkdirSync(directory, { recursive: true });
       writeFileSync(
         join(directory, 'route.ts'),
         methods.map((m) => `export function ${m.toUpperCase()}() {}`).join('\n')
       );
+    };
+    const folderOf = (index: number, names: readonly string[]) =>
+      templateOf(index, names)
+        .slice('/api/'.length)
+        .split('/')
+        .map((s) => s.replace(/^\{(.+)\}$/, '[$1]'));
+    plan.exports.forEach((methods, index) => {
+      writeRoute(folderOf(index, SHAPES[index].names), methods);
+    });
+    plan.twins.forEach((methods, index) => {
+      const segments = folderOf(index, twinNames(index, plan.twinName));
+      // The twin's last dynamic segment is a catch-all: `[all]` → `[...all]`.
+      segments[segments.length - 1] = `[...${plan.twinName}]`;
+      writeRoute(segments, methods);
     });
     mkdirSync(join(root, 'app/api'), { recursive: true });
     writeFileSync(
@@ -360,7 +460,11 @@ function driver(
     const spec = createSwaggerSpec({
       apiFolder: 'app/api',
       autoDoc: true,
-      definition: { openapi: '3.0.0', info: { title: 'oracle', version: '1' } },
+      definition: {
+        openapi: '3.0.0',
+        info: { title: 'oracle', version: '1' },
+        components: { parameters: COMPONENT_PARAMETERS },
+      },
     });
     observe('paths', JSON.parse(JSON.stringify(spec.paths ?? {})));
   } catch (error) {
@@ -593,6 +697,11 @@ const STATES = [
   'generated only',
   'manual only path',
   'stray parameter entry',
+  'same-shape route folders',
+  'twin template wins',
+  'method in both folders',
+  'manual parameter by $ref',
+  'path-level parameter by $ref',
 ] as const;
 
 function reached(plan: Plan, _trace: unknown, expected: Expected): string[] {
@@ -605,10 +714,42 @@ function reached(plan: Plan, _trace: unknown, expected: Expected): string[] {
       states.add('two manual paths share a shape');
     }
   }
+  SHAPES.forEach((_, shape) => {
+    const generated = generatedOf(plan, shape);
+    if (generated.folders < 2) {
+      return;
+    }
+    states.add('same-shape route folders');
+    if (
+      !winners.some((item) => item.shape === shape) &&
+      generated.names.join() !== SHAPES[shape].names.join()
+    ) {
+      states.add('twin template wins');
+    }
+    if (
+      (plan.exports[shape] ?? []).some((m) =>
+        (plan.twins[shape] ?? []).includes(m)
+      )
+    ) {
+      states.add('method in both folders');
+    }
+  });
+  const isRef = (parameter: unknown) =>
+    typeof parameter === 'object' && parameter !== null && '$ref' in parameter;
   for (const item of winners) {
-    const exported = plan.exports[item.shape] ?? [];
+    const exported = generatedOf(plan, item.shape).methods;
     if (exported.length === 0) {
       continue;
+    }
+    if ((item.item.parameters as unknown[] | undefined)?.some(isRef)) {
+      states.add('path-level parameter by $ref');
+    }
+    for (const method of exported) {
+      if (
+        (item.ops[method]?.op.parameters as unknown[] | undefined)?.some(isRef)
+      ) {
+        states.add('manual parameter by $ref');
+      }
     }
     if ((item.item.parameters as unknown[] | undefined)?.includes(null)) {
       states.add('stray parameter entry');
@@ -663,6 +804,7 @@ const bare: ManualOp = {
   summary: false,
   responses: false,
   declares: [false, false],
+  refs: false,
 };
 const item = (
   shape: number,
@@ -673,6 +815,7 @@ const item = (
   shape,
   renamed,
   pathDeclares,
+  pathRefs: false,
   pathSummary: false,
   strayEntry: false,
   ops: { ...noOps, ...ops },
@@ -681,6 +824,8 @@ const withExports = (generated: History, shape: number): History['exports'] =>
   generated.exports.map((methods, i) =>
     i === shape ? ['get', 'post'] : methods
   );
+/** Constructed histories add twin folders only where they name them. */
+const noTwins: History['twins'] = [null, null, null];
 
 const constructed = [
   {
@@ -688,6 +833,7 @@ const constructed = [
     enters: ['renamed manual path', 'manual op filled'],
     build: (generated: History): History => ({
       ...generated,
+      twins: noTwins,
       exports: withExports(generated, 1),
       manual: [item(1, true, { get: bare })],
     }),
@@ -697,6 +843,7 @@ const constructed = [
     enters: ['two manual paths share a shape', 'renamed manual path'],
     build: (generated: History): History => ({
       ...generated,
+      twins: noTwins,
       exports: withExports(generated, 2),
       manual: [
         item(2, true, { get: { ...bare, responses: true } }),
@@ -709,6 +856,7 @@ const constructed = [
     enters: ['path-level parameter shadows generated', 'manual op filled'],
     build: (generated: History): History => ({
       ...generated,
+      twins: noTwins,
       exports: withExports(generated, 1),
       manual: [item(1, false, { get: bare }, [true, false])],
     }),
@@ -718,6 +866,7 @@ const constructed = [
     enters: ['manual op for a method without handler'],
     build: (generated: History): History => ({
       ...generated,
+      twins: noTwins,
       exports: withExports(generated, 1),
       manual: [item(1, false, { put: bare })],
     }),
@@ -727,6 +876,7 @@ const constructed = [
     enters: ['generated only'],
     build: (generated: History): History => ({
       ...generated,
+      twins: noTwins,
       exports: withExports(generated, 0),
       manual: [],
     }),
@@ -736,14 +886,66 @@ const constructed = [
     enters: ['stray parameter entry'],
     build: (generated: History): History => ({
       ...generated,
+      twins: noTwins,
       exports: withExports(generated, 1),
       manual: [{ ...item(1, false, { get: bare }), strayEntry: true }],
     }),
   },
   {
+    name: 'same-shape folders',
+    enters: [
+      'same-shape route folders',
+      'twin template wins',
+      'method in both folders',
+      'generated only',
+    ],
+    build: (generated: History): History => ({
+      ...generated,
+      exports: withExports(generated, 1),
+      twins: [null, ['get', 'delete'], null],
+      twinName: 'all',
+      manual: [],
+    }),
+  },
+  {
+    name: 'same-shape folders under a manual path',
+    enters: ['same-shape route folders', 'renamed manual path'],
+    build: (generated: History): History => ({
+      ...generated,
+      exports: withExports(generated, 2),
+      twins: [null, null, ['put']],
+      twinName: 'slug',
+      manual: [item(2, true, { put: { ...bare, responses: true } })],
+    }),
+  },
+  {
+    name: 'parameter by $ref',
+    enters: ['manual parameter by $ref', 'path-level parameter by $ref'],
+    build: (generated: History): History => ({
+      ...generated,
+      twins: noTwins,
+      exports: withExports(generated, 2),
+      manual: [
+        {
+          ...item(
+            2,
+            true,
+            { get: { ...bare, declares: [false, true], refs: true } },
+            [true, false]
+          ),
+          pathRefs: true,
+        },
+      ],
+    }),
+  },
+  {
     name: 'manual only path',
     enters: ['manual only path'],
-    build: (generated: History): History => ({ ...generated, health: true }),
+    build: (generated: History): History => ({
+      ...generated,
+      twins: noTwins,
+      health: true,
+    }),
   },
 ];
 
@@ -771,7 +973,7 @@ oracleProperty({
   id: 'auto-doc-merge/template-match',
   law: {
     statement:
-      'For every set of manual and generated paths, the spec has one path per shape ({name} replaced by {}): the template of the first manual path of that shape in JSDoc order, else the generated template.',
+      'For every set of manual and generated paths, the spec has one path per shape ({name} replaced by {}): the template of the first manual path of that shape in JSDoc order, else the generated template of that shape that sorts first.',
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -784,6 +986,15 @@ oracleProperty({
       law: LAW_TEMPLATE,
       history: { constructed: 'renamed manual path' },
       corrupt: editPaths((paths) => ({ ...paths, '/api/users/{id}': {} })),
+    },
+    {
+      name: 'the later route folder takes the template',
+      law: LAW_TEMPLATE,
+      history: { constructed: 'same-shape folders' },
+      corrupt: editPaths(({ '/api/users/{all}': moved, ...paths }) => ({
+        ...paths,
+        '/api/users/{id}': moved ?? {},
+      })),
     },
   ],
 });
@@ -819,7 +1030,7 @@ oracleProperty({
   id: 'auto-doc-merge/required-fields-filled',
   law: {
     statement:
-      'For every manual operation of an exported method, a missing responses becomes the generated default response, and each {name} that neither the operation nor the manual path item declares gets a required string path parameter after the manual ones; a method without a handler is not filled.',
+      'For every manual operation of an exported method, a missing responses becomes the generated default response, and each {name} that neither the operation nor the manual path item declares, inline or by a local #/components/parameters $ref, gets a required string path parameter after the manual ones; a method without a handler is not filled.',
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -839,6 +1050,28 @@ oracleProperty({
         },
       })),
     },
+    {
+      name: 'parameter declared by $ref repeated',
+      law: LAW_FILLED,
+      history: { constructed: 'parameter by $ref' },
+      corrupt: editPaths((paths) => {
+        const item = paths['/api/users/{userId}/posts/{pid}'] ?? {};
+        const get = item.get ?? {};
+        return {
+          ...paths,
+          '/api/users/{userId}/posts/{pid}': {
+            ...item,
+            get: {
+              ...get,
+              parameters: [
+                ...((get.parameters as unknown[] | undefined) ?? []),
+                pathParameter('pid', 'string'),
+              ],
+            },
+          },
+        };
+      }),
+    },
   ],
 });
 
@@ -846,7 +1079,7 @@ oracleProperty({
   id: 'auto-doc-merge/generated-fills-the-rest',
   law: {
     statement:
-      "For every exported method without a manual operation, the spec has the generated operation: one required string path parameter per {name} of the winner's template, in order, except names the manual path item declares, and the default 200 response.",
+      "For every method that a route folder of the shape exports and that has no manual operation, the spec has the generated operation: one required string path parameter per {name} of the winner's template, in order, except names the manual path item declares (inline or by a local #/components/parameters $ref), and the default 200 response.",
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -861,6 +1094,15 @@ oracleProperty({
       corrupt: editPaths((paths) => {
         const { post: _, ...rest } = paths['/api/users/{userId}'] ?? {};
         return { ...paths, '/api/users/{userId}': rest };
+      }),
+    },
+    {
+      name: 'a twin folder method dropped',
+      law: LAW_GENERATED,
+      history: { constructed: 'same-shape folders' },
+      corrupt: editPaths((paths) => {
+        const { delete: _, ...rest } = paths['/api/users/{all}'] ?? {};
+        return { ...paths, '/api/users/{all}': rest };
       }),
     },
     {

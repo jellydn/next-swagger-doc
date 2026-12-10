@@ -163,6 +163,11 @@ use its parameter names. A manual operation without `responses` or path
 parameters gets them from the generated operation. When several manual paths
 differ only in parameter names, the first one wins and the others are dropped,
 so document every manual method of that path under one template.
+Route folders that give the same path shape, such as `users/[id]` and
+`users/[...slug]`, become one path with the methods of both; the template that
+sorts first names it. A path parameter declared as a local `$ref`
+(`#/components/parameters/UserId`) counts as declared, so it is not added
+again.
 
 ```javascript
 const spec = createSwaggerSpec({

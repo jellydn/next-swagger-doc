@@ -193,7 +193,8 @@ export function createSwaggerSpec({
     );
     spec.paths = mergeAutoDoc(
       autoPaths,
-      spec.paths ?? {}
+      spec.paths ?? {},
+      spec.components?.parameters
     ) as OAS3Definition['paths'];
   }
 

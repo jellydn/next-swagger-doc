@@ -39,7 +39,10 @@
     "release:version": "bumpp --release conventional --yes --commit \"chore: release v%s\" --tag \"v%s\" --push",
     "start": "pkgroll --watch",
     "test": "vitest run",
+    "test:gaps": "oracle-gaps --package . --source src/auto-doc.ts,src/route-path.ts,src/route-parser.ts,src/merge-auto-doc.ts,src/spec-source.ts --config vitest.oracle.config.ts",
+    "test:oracles": "vitest run --config vitest.oracle.config.ts",
     "test:ui": "vitest --ui",
+    "typecheck:oracles": "tsc -p tsconfig.oracles.json",
     "vercel-build": "npx typedoc src/index.ts"
   },
   "dependencies": {
@@ -51,6 +54,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
     "@skypack/package-check": "0.2.2",
+    "@tanstack/oracles": "0.0.1",
     "@types/node": "24.19.0",
     "@typescript/typescript6": "6.0.2",
     "@vitest/coverage-v8": "4.1.11",
@@ -58,6 +62,7 @@
     "all-contributors-cli": "6.26.1",
     "bumpp": "12.3.0",
     "c8": "12.0.0",
+    "fast-check": "4.11.0",
     "next": "16.4.5",
     "pkgroll": "2.28.1",
     "size-limit": "13.1.1",

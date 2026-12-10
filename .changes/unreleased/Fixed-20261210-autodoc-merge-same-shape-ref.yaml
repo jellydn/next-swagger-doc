@@ -1,0 +1,3 @@
+kind: Fixed
+body: '`autoDoc` keeps the methods of every route folder with one path shape (`users/[id]` and `users/[...slug]`), and no longer repeats a path parameter that a manual operation declares with a local `#/components/parameters` `$ref`'
+time: 2026-12-10T11:30:00.000000+08:00

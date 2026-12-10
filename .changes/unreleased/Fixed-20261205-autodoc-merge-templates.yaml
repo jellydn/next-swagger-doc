@@ -1,0 +1,3 @@
+kind: Fixed
+body: '`autoDoc` merges a manual path that renames parameters with its generated path, fills missing `responses` and path parameters in manual operations, and no longer repeats path parameters that the manual path item declares'
+time: 2026-12-05T11:30:00.000000+08:00

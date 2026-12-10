@@ -36,9 +36,6 @@ export function extractApiInfo(
   const directories: string[] = [];
   for (let index = 0; index < sourceDirs.length; index += 1) {
     const sourceDirectory = sourceDirs[index];
-    if (!sourceDirectory) {
-      continue;
-    }
     if (existsSync(sourceDirectory)) {
       directories.push(sourceDirectory);
     }

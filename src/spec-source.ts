@@ -45,9 +45,23 @@ export function shouldScanBuildDirectory({
 }
 
 /**
+ * The folders of `folder` under `.next/server`: `next build` writes `src/app`
+ * and `src/pages` routes without `src`. Either separator, `.`, and empty
+ * segments are read the way route-path reads them, so `./src/app/api` and
+ * `src\app\api` map to `app/api` too.
+ */
+function buildPath(folder: string): string[] {
+  const segments = folder
+    .split(/[\\/]/)
+    .filter((segment) => segment !== '' && segment !== '.');
+  return segments[0] === 'src' ? segments.slice(1) : segments;
+}
+
+/**
  * Discover where route documentation can live for a set of folders.
  *
- * Owns the Next.js build-output layout (`.next/server/<folder>`) and the
+ * Owns the Next.js build-output layout (`.next/server/<folder>`, without a
+ * leading `src/`) and the
  * public static-docs directory, so consumers don't re-derive them.
  */
 export function discoverSpecLocations(
@@ -56,7 +70,9 @@ export function discoverSpecLocations(
 ): SpecLocations {
   return {
     sourceDirs: folders.map((folder) => join(cwd, folder)),
-    buildDirs: folders.map((folder) => join(cwd, '.next/server', folder)),
+    buildDirs: folders.map((folder) =>
+      join(cwd, '.next/server', ...buildPath(folder))
+    ),
     publicDir: join(cwd, 'public'),
   };
 }

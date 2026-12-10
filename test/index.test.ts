@@ -6,9 +6,10 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -22,6 +23,7 @@ import {
 } from '../src';
 import { mergeAutoDoc } from '../src/merge-auto-doc';
 import { routeToOpenApiPaths } from '../src/route-path';
+import { getExportedMethods } from '../src/route-parser';
 import { writeCliSpec } from '../src/cli-write';
 import { discoverSpecLocations } from '../src/spec-source';
 
@@ -563,6 +565,64 @@ describe('routeToOpenApiPaths', () => {
       '/handlers/users',
     ]);
     expect(routeToOpenApiPaths('', ['users'])).toEqual(['/api/users']);
+  });
+});
+
+describe('getExportedMethods', () => {
+  it('returns lowercase methods for exported HTTP handlers only', () => {
+    const source = [
+      'export async function GET() {}',
+      'export const POST = () => {};',
+      'export function helper() {}',
+    ].join('\n');
+    expect(getExportedMethods(source)).toEqual(['get', 'post']);
+  });
+
+  it('warns with the file name and skips a file that does not parse', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(getExportedMethods('export {', 'app/api/broken/route.ts')).toEqual(
+        []
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toBe(
+        'next-swagger-doc: failed to parse route source (app/api/broken/route.ts), skipping file'
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Vite initializes the shared es-module-lexer instance, so only a plain Node
+  // process shows whether route-parser initializes the lexer itself.
+  it('initializes the lexer when loaded outside Vitest', () => {
+    const script = [
+      "const { getExportedMethods } = await import(process.argv[1]);",
+      "console.log(JSON.stringify(getExportedMethods('export function GET() {}')));",
+    ].join('\n');
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        script,
+        join(process.cwd(), 'src/route-parser.ts'),
+      ],
+      { encoding: 'utf8' }
+    );
+    expect(result.stdout.trim(), result.stderr).toBe('["get"]');
+  });
+
+  it('omits the location from the warning when no file name is given', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(getExportedMethods('export {')).toEqual([]);
+      expect(warn.mock.calls[0]?.[0]).toBe(
+        'next-swagger-doc: failed to parse route source, skipping file'
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

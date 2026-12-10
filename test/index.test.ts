@@ -8,6 +8,7 @@ import {
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -606,7 +607,7 @@ describe('getExportedMethods', () => {
         '--input-type=module',
         '-e',
         script,
-        join(process.cwd(), 'src/route-parser.ts'),
+        pathToFileURL(join(process.cwd(), 'src/route-parser.ts')).href,
       ],
       { encoding: 'utf8' }
     );

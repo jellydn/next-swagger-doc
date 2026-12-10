@@ -6,3 +6,6 @@ dist
 .vercel
 docs
 coverage
+# Stryker
+reports
+.stryker-tmp

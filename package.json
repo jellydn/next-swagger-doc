@@ -39,6 +39,7 @@
     "release:version": "bumpp --release conventional --yes --commit \"chore: release v%s\" --tag \"v%s\" --push",
     "start": "pkgroll --watch",
     "test": "vitest run",
+    "test:mutation": "stryker run",
     "test:ui": "vitest --ui",
     "vercel-build": "npx typedoc src/index.ts"
   },
@@ -51,6 +52,8 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
     "@skypack/package-check": "0.2.2",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "24.19.0",
     "@typescript/typescript6": "6.0.2",
     "@vitest/coverage-v8": "4.1.11",

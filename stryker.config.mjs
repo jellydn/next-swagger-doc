@@ -1,10 +1,9 @@
 // Mutation testing: `pnpm test:mutation` (manual or nightly, not on every PR).
 
 // pnpm's strict layout hides the runner from Stryker's plugin scan, so load
-// it by resolved path.
-const vitestRunner = new URL(
-  import.meta.resolve('@stryker-mutator/vitest-runner')
-).pathname;
+// it by resolved file URL. Keep the full URL: Stryker re-encodes a plain path,
+// which breaks checkouts whose path contains a space.
+const vitestRunner = import.meta.resolve('@stryker-mutator/vitest-runner');
 
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {

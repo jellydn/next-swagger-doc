@@ -42,17 +42,31 @@ function renameItem(
     })
   );
 }
-/** A local `#/components/parameters/...` reference counts as the parameter it points to. */
-const resolveParameter = (
+/**
+ * A local `#/components/parameters/...` reference counts as the parameter it
+ * points to, through components that are themselves local references. A
+ * reference cycle resolves to nothing.
+ */
+function resolveParameter(
   parameter: Parameter | null,
   components: ParameterComponents
-) =>
-  typeof parameter?.$ref === 'string' &&
-  parameter.$ref.startsWith(PARAMETER_REF)
-    ? (components[parameter.$ref.slice(PARAMETER_REF.length)] as
-        | Parameter
-        | undefined)
-    : parameter;
+): Parameter | null | undefined {
+  const seen = new Set<string>();
+  let resolved: Parameter | null | undefined = parameter;
+  while (
+    typeof resolved?.$ref === 'string' &&
+    resolved.$ref.startsWith(PARAMETER_REF)
+  ) {
+    if (seen.has(resolved.$ref)) {
+      return undefined;
+    }
+    seen.add(resolved.$ref);
+    resolved = components[resolved.$ref.slice(PARAMETER_REF.length)] as
+      | Parameter
+      | undefined;
+  }
+  return resolved;
+}
 const pathParameterNames = (
   parameters: unknown,
   components: ParameterComponents

@@ -39,9 +39,10 @@ both read the compiled folder exactly when the gate is open, which is when
 `shouldScanBuildDirectory` returns `true` (README "Vercel",
 AGENTS.md "API notes"). When it breaks, a Vercel build can fail with a missing
 `export-detail.json`, or a runtime without source gets an empty spec.
-Compiled location: for every `apiFolder` `src/<folder>`, the same holds with
-the compiled folder `.next/server/<folder>`, and nothing under
-`.next/server/src` is read (decision below).
+Compiled location: for every `apiFolder` `src/<folder>`, written as is, with
+a leading `./`, or with a doubled or trailing `/`, the same holds with the
+compiled folder `.next/server/<folder>`, and nothing under `.next/server/src`
+is read (decision below).
 
 How the oracle knows. The model reads only the plan: which folders exist, the
 phase, how the phase is passed, and `scanBuildOutput`. It predicts a set of
@@ -60,15 +61,19 @@ ES exports and no JSDoc: Turbopack writes a loader stub, and `--webpack` a
 minified CommonJS bundle whose handlers are getters (`GET:()=>d`). The scan
 reads nothing from either; this oracle checks which folders are read, not what `next build`
 writes. An `apiFolder` outside `app` or `pages` has no compiled output in
-Next.js, so its compiled location is not promised. Schema folders, absolute
-paths, and a leading `./` are not generated. The autoDoc merge inside
+Next.js, so its compiled location is not promised. Schema folders and
+absolute paths are not generated. Backslash separators are Windows path
+separators: on POSIX a backslash is part of a folder name, so the orb cannot
+build that tree, and they are not generated. The autoDoc merge inside
 `createSwaggerSpec` belongs to the merge oracle. The default `cwd` is a
 stubbed `process.cwd`, because worker threads forbid `process.chdir`.
 
 Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-10: compiled routes of a
 `src/` `apiFolder` are read from `.next/server` without `src/`, and the
 standalone docs promise only a spec written at build time (`specFile` or CLI
-`outputFile`), not autoDoc over compiled routes.
+`outputFile`), not autoDoc over compiled routes. Decision by Huynh Duc Dung
+(GitHub jellydn), 2026-12-10: every spelling of `apiFolder` that route-path
+reads as the same folder maps to the same compiled folder.
 */ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -89,9 +94,9 @@ import {
 const GATE_AUTHORITY =
   'README.md "Vercel" (line 184): .next is not globbed during next build, source and public/*.swagger.yaml are scanned, scanBuildOutput: true includes compiled files; AGENTS.md "API notes": scan compiled output only when the source folder is missing, or set scanBuildOutput: true; build phases listed in src/spec-source.ts NEXT_BUILD_PHASES doc comment';
 const LOCATION_AUTHORITY =
-  'Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-10: compiled routes of a src/ apiFolder are read from .next/server without src/ (next build 16.4.5 writes src/app/api/hello/route.js to .next/server/app/api/hello/route.js)';
+  'Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-10: compiled routes of a src/ apiFolder are read from .next/server without src/ (next build 16.4.5 writes src/app/api/hello/route.js to .next/server/app/api/hello/route.js); decision by Huynh Duc Dung (GitHub jellydn), 2026-12-10: every spelling of apiFolder that route-path reads as the same folder maps to the same compiled folder';
 const LIMITS =
-  'Hand-written compiled files, not Next.js 16 Turbopack or webpack output; apiFolder starts with app or pages, optionally under src; no schema folders, absolute paths, or leading ./; autoDoc merge not checked.';
+  'Hand-written compiled files, not Next.js 16 Turbopack or webpack output; apiFolder starts with app or pages, optionally under src; no schema folders, absolute paths, or backslash separators; autoDoc merge not checked.';
 
 // The phases that rewrite .next (src/spec-source.ts doc comment), plus
 // phases that do not, and no phase.
@@ -111,6 +116,7 @@ const BUILD_PHASES: ReadonlySet<string | undefined> = new Set([
 
 // ---------- History grammar ----------
 
+type Spelling = 'plain' | 'dot' | 'double' | 'trailing';
 type History = {
   src: boolean;
   root: 'app' | 'pages';
@@ -123,6 +129,8 @@ type History = {
   /** How extractApiInfo gets the phase: the environment or its option. */
   phaseVia: 'env' | 'option';
   scan: boolean | undefined;
+  /** How apiFolder is written: as is, with `./`, a doubled `/`, or a trailing `/`. */
+  spelling: Spelling;
 };
 
 const historyArbitrary: fc.Arbitrary<History> = fc.record({
@@ -136,6 +144,12 @@ const historyArbitrary: fc.Arbitrary<History> = fc.record({
   phase: fc.constantFrom(...PHASES),
   phaseVia: fc.constantFrom('env' as const, 'option' as const),
   scan: fc.constantFrom(undefined, true, false),
+  spelling: fc.constantFrom(
+    'plain' as const,
+    'dot' as const,
+    'double' as const,
+    'trailing' as const
+  ),
 });
 
 type Plan = {
@@ -151,10 +165,21 @@ type Plan = {
   scan: boolean | undefined;
 };
 
+/** Spellings that route-path already reads as the same folder. */
+function spell(folder: string, spelling: Spelling): string {
+  if (spelling === 'dot') {
+    return `./${folder}`;
+  }
+  if (spelling === 'double') {
+    return folder.includes('/') ? folder.replace('/', '//') : `${folder}//`;
+  }
+  return spelling === 'trailing' ? `${folder}/` : folder;
+}
+
 function resolve(history: History): Plan {
   const folder = [history.root, ...history.rest].join('/');
   return {
-    apiFolder: history.src ? `src/${folder}` : folder,
+    apiFolder: spell(history.src ? `src/${folder}` : folder, history.spelling),
     compiledFolder: folder,
     src: history.src,
     source: history.source,
@@ -235,7 +260,7 @@ function driver(
     }
     if (plan.decoy) {
       writeRoute(
-        join(root, '.next/server', plan.apiFolder),
+        join(root, '.next/server/src', plan.compiledFolder),
         'decoy',
         'route.js'
       );
@@ -332,6 +357,8 @@ const STATES = [
   'src folder read compiled',
   'src folder with decoy',
   'pages root',
+  'src folder spelled with ./',
+  'src folder spelled with a doubled or trailing /',
 ] as const;
 
 function reached(plan: Plan): string[] {
@@ -360,8 +387,14 @@ function reached(plan: Plan): string[] {
   if (plan.decoy) {
     states.push('src folder with decoy');
   }
-  if (plan.apiFolder.replace(/^src\//, '').startsWith('pages')) {
+  if (plan.compiledFolder.startsWith('pages')) {
     states.push('pages root');
+  }
+  if (plan.src && open && plan.apiFolder.startsWith('./')) {
+    states.push('src folder spelled with ./');
+  }
+  if (plan.src && open && /\/\/|\/$/.test(plan.apiFolder)) {
+    states.push('src folder spelled with a doubled or trailing /');
   }
   return states;
 }
@@ -379,6 +412,7 @@ const base = (generated: History): History => ({
   phase: undefined,
   phaseVia: 'env',
   scan: undefined,
+  spelling: 'plain',
 });
 
 const constructed = [
@@ -456,6 +490,35 @@ const constructed = [
     }),
   },
   {
+    name: './src/app without source',
+    enters: [
+      'gate open: source missing',
+      'src folder read compiled',
+      'src folder spelled with ./',
+    ],
+    build: (generated: History): History => ({
+      ...base(generated),
+      src: true,
+      spelling: 'dot',
+    }),
+  },
+  {
+    name: 'src//app with decoy, scan true',
+    enters: [
+      'gate open: scan true',
+      'src folder read compiled',
+      'src folder with decoy',
+      'src folder spelled with a doubled or trailing /',
+    ],
+    build: (generated: History): History => ({
+      ...base(generated),
+      src: true,
+      decoy: true,
+      scan: true,
+      spelling: 'double',
+    }),
+  },
+  {
     name: 'src/pages scanned during build',
     enters: ['pages root', 'gate open: scan true', 'src folder read compiled'],
     build: (generated: History): History => ({
@@ -496,7 +559,7 @@ oracleProperty({
   id: 'build-output-scan/scan-gate',
   law: {
     statement:
-      'For every apiFolder that starts with app or pages, every mix of source and compiled folders, every NEXT_PHASE, and every scanBuildOutput, extractApiInfo and createSwaggerSpec read the source folder when it exists, createSwaggerSpec reads public/*.swagger.yaml, and both read .next/server/<apiFolder> exactly when it exists and scanBuildOutput is true, or scanBuildOutput is unset, the phase is not phase-production-build, phase-production-compile, or phase-export, and the source folder is missing; shouldScanBuildDirectory returns true exactly then, else false.',
+      'For every apiFolder that starts with app or pages, written as is, with a leading ./, or with a doubled or trailing /, every mix of source and compiled folders, every NEXT_PHASE, and every scanBuildOutput, extractApiInfo and createSwaggerSpec read the source folder when it exists, createSwaggerSpec reads public/*.swagger.yaml, and both read .next/server/<apiFolder> exactly when it exists and scanBuildOutput is true, or scanBuildOutput is unset, the phase is not phase-production-build, phase-production-compile, or phase-export, and the source folder is missing; shouldScanBuildDirectory returns true exactly then, else false.',
     authority: GATE_AUTHORITY,
     limits: LIMITS,
   },
@@ -527,7 +590,7 @@ oracleProperty({
   id: 'build-output-scan/compiled-location',
   law: {
     statement:
-      'For every apiFolder src/<folder> where folder starts with app or pages, the scan gate holds with the compiled folder .next/server/<folder>, and nothing under .next/server/src is read.',
+      'For every apiFolder src/<folder> where folder starts with app or pages, written as is, with a leading ./, or with a doubled or trailing /, the scan gate holds with the compiled folder .next/server/<folder>, and nothing under .next/server/src is read.',
     authority: LOCATION_AUTHORITY,
     limits: LIMITS,
   },
@@ -544,6 +607,12 @@ oracleProperty({
       law: LAW_LOCATION,
       history: { constructed: 'src/app with decoy' },
       corrupt: replace('info', ['from-decoy']),
+    },
+    {
+      name: './src/app compiled routes missed',
+      law: LAW_LOCATION,
+      history: { constructed: './src/app without source' },
+      corrupt: replace('info', []),
     },
     {
       name: 'src/app compiled routes missed',

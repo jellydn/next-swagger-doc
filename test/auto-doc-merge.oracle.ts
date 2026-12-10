@@ -35,7 +35,10 @@ folders export. The source of each method: the manual operation, the manual
 operation with its missing required fields filled, or the generated
 operation renamed to the winner's parameter names. A parameter is declared
 when it is written inline or as a local `#/components/parameters/...` `$ref`,
-which counts as the `in` and `name` of the component it points to.
+which counts as the `in` and `name` of the component it points to, after
+following components that are themselves local `$ref`s; a reference that
+ends in a cycle or a missing component declares nothing, and the call still
+returns.
 
 The laws. Template match: the spec has one path per shape, with the winner's
 template when a manual path has that shape, else the first generated one. Manual
@@ -59,7 +62,9 @@ three manual path items, written as JSON (YAML flow style). Each item picks a
 shape, original or renamed parameters, path-level parameters and summary, and
 per method an operation with or without `summary`, `responses`, and declared
 parameters, each list written inline or as `$ref`s that the definition's
-`components.parameters` resolves. A path-level list may hold a stray `null` entry, which a lone
+`components.parameters` resolves directly or through an alias component, or
+that end in a two-component cycle or a missing component. A path-level list
+may hold a stray `null` entry, which a lone
 `- ` in YAML gives. A manual-only `/api/health` may be added. The driver stubs
 `process.cwd` (worker threads forbid `process.chdir`) and records `paths`.
 The model works only from the plan.
@@ -68,9 +73,7 @@ Limits: the generated `summary` text is not promised, and a generated response
 is checked as one `200` entry with a string description, not its text.
 Manual paths in different JSDoc blocks or files, whose read order follows the
 glob, are not generated. A trailing-slash manual path and a `$ref` path item
-are not decided, so they are not generated. A `$ref` outside
-`#/components/parameters`, or to a missing component, is not generated: it
-declares nothing. Twin folders with two catch-alls at one level are not
+are not decided, so they are not generated. A `$ref` outside `#/components/parameters` is not generated. Twin folders with two catch-alls at one level are not
 generated, because Next.js rejects them. Which route folder's operation wins
 a method that both twin folders export is not checked: after the rename the
 two operations differ only in the generated `summary` text, which is not
@@ -84,7 +87,8 @@ Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-10: route folders with
 one shape give one path with the union of their methods, the first template
 in sorted order wins, and the first file wins a method that both export; a
 local `#/components/parameters/...` `$ref` declares the (name, in) of its
-component.
+component, following alias components; a cyclic or missing reference declares
+nothing, and the merge still returns.
 */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -102,7 +106,7 @@ import { createSwaggerSpec } from '../src/index';
 const AUTHORITY =
   'README.md "Automatic App Router Documentation": "Manual operations take precedence over generated ones"; OpenAPI 3.0.3 Paths Object and Path Templating; decisions by Huynh Duc Dung (GitHub jellydn), 2026-12-05 and 2026-12-10';
 const LIMITS =
-  'Generated summary text and response text are not promised; manual paths come from one JSDoc block; no trailing-slash or $ref path item; $ref parameters only to existing #/components/parameters; which twin folder wins a shared method is not checked (only the summary differs); five methods only.';
+  'Generated summary text and response text are not promised; manual paths come from one JSDoc block; no trailing-slash or $ref path item; $ref parameters only into #/components/parameters; which twin folder wins a shared method is not checked (only the summary differs); five methods only.';
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 type Method = (typeof METHODS)[number];
@@ -139,6 +143,7 @@ type ManualItem = {
 };
 /** The catch-all name of a twin folder: `all` sorts before the shape's names, `slug` after. */
 type TwinName = 'all' | 'slug';
+type RefKind = 'path' | 'alias' | 'cycle' | 'missing';
 type History = {
   exports: (Method[] | null)[];
   /**
@@ -147,6 +152,12 @@ type History = {
    */
   twins: (Method[] | null)[];
   twinName: TwinName;
+  /**
+   * Where every `$ref` points: the parameter component, an alias component
+   * that is itself a `$ref`, a two-component reference cycle, or a missing
+   * component.
+   */
+  refKind: RefKind;
   manual: ManualItem[];
   health: boolean;
 };
@@ -184,6 +195,12 @@ const historyArbitrary: fc.Arbitrary<History> = fc.record({
   }),
   twins: fc.tuple(fc.constant(null), methodsOrNull, methodsOrNull),
   twinName: fc.constantFrom('all' as const, 'slug' as const),
+  refKind: fc.constantFrom(
+    'path' as const,
+    'alias' as const,
+    'cycle' as const,
+    'missing' as const
+  ),
   manual: fc.array(manualItem, { maxLength: 3 }),
   health: fc.boolean(),
 });
@@ -218,12 +235,21 @@ const pathParameter = (name: string, type: string) => ({
   required: true,
   schema: { type },
 });
-/** The local `$ref` the driver's definition resolves to `pathParameter(name, 'integer')`. */
-const parameterRef = (name: string) => ({
-  $ref: `#/components/parameters/path-${name}`,
+/**
+ * The local `$ref` the driver's definition resolves to
+ * `pathParameter(name, 'integer')`, directly or through an alias component;
+ * `cycle-` and `missing-` references resolve to nothing.
+ */
+const parameterRef = (name: string, kind: RefKind) => ({
+  $ref: `#/components/parameters/${kind}-${name}`,
 });
-const declare = (names: string[], refs: boolean) =>
-  names.map((n) => (refs ? parameterRef(n) : pathParameter(n, 'integer')));
+const declare = (names: string[], refs: boolean, kind: RefKind) =>
+  names.map((n) =>
+    refs ? parameterRef(n, kind) : pathParameter(n, 'integer')
+  );
+/** A cyclic or missing `$ref` declares nothing (decision by jellydn, 2026-12-10). */
+const declares = (refs: boolean, kind: RefKind) =>
+  !refs || kind === 'path' || kind === 'alias';
 
 function resolve(history: History): Plan {
   const manual: PlannedItem[] = [];
@@ -242,7 +268,7 @@ function resolve(history: History): Plan {
     const item: Json = {};
     if (pathDeclared.length > 0 || entry.strayEntry) {
       item.parameters = [
-        ...declare(pathDeclared, entry.pathRefs),
+        ...declare(pathDeclared, entry.pathRefs, history.refKind),
         ...(entry.strayEntry ? [null] : []),
       ];
     }
@@ -264,16 +290,21 @@ function resolve(history: History): Plan {
         op.responses = { 404: { description: 'not found' } };
       }
       if (declared.length > 0) {
-        op.parameters = declare(declared, spec.refs);
+        op.parameters = declare(declared, spec.refs, history.refKind);
       }
       item[method] = op;
-      ops[method] = { op, declared };
+      ops[method] = {
+        op,
+        declared: declares(spec.refs, history.refKind) ? declared : [],
+      };
     }
     manual.push({
       shape: entry.shape,
       template,
       names,
-      pathDeclared,
+      pathDeclared: declares(entry.pathRefs, history.refKind)
+        ? pathDeclared
+        : [],
       item,
       ops,
     });
@@ -413,11 +444,22 @@ function model(plan: Plan): Expected {
 
 // ---------- Driver ----------
 
-/** Every `parameterRef(name)` resolves here to `pathParameter(name, 'integer')`. */
+/**
+ * The definition's parameter components. A `path-` component is
+ * `pathParameter(name, 'integer')`; an `alias-` component is a `$ref` to it,
+ * which swagger-jsdoc leaves unresolved; `cycle-` and `cycle2-` point at each
+ * other.
+ */
 const COMPONENT_PARAMETERS = Object.fromEntries(
   [
     ...new Set(SHAPES.flatMap((shape) => [...shape.names, ...shape.renamed])),
-  ].map((name) => [`path-${name}`, pathParameter(name, 'integer')])
+  ].flatMap((name) => [
+    [`path-${name}`, pathParameter(name, 'integer')],
+    [`alias-${name}`, { $ref: `#/components/parameters/path-${name}` }],
+    [`cycle-${name}`, { $ref: `#/components/parameters/cycle2-${name}` }],
+    [`cycle2-${name}`, { $ref: `#/components/parameters/cycle-${name}` }],
+    // No `missing-` component: those references dangle.
+  ])
 );
 
 function driver(
@@ -704,6 +746,9 @@ const STATES = [
   'method in both folders',
   'manual parameter by $ref',
   'path-level parameter by $ref',
+  'parameter by alias $ref',
+  'parameter by cyclic $ref',
+  'parameter by missing $ref',
 ] as const;
 
 function reached(plan: Plan, _trace: unknown, expected: Expected): string[] {
@@ -745,6 +790,21 @@ function reached(plan: Plan, _trace: unknown, expected: Expected): string[] {
     }
     if ((item.item.parameters as unknown[] | undefined)?.some(isRef)) {
       states.add('path-level parameter by $ref');
+    }
+    const params = [
+      ...((item.item.parameters as unknown[] | undefined) ?? []),
+      ...exported.flatMap(
+        (m) => (item.ops[m]?.op.parameters as unknown[] | undefined) ?? []
+      ),
+    ];
+    for (const [kind, state] of [
+      ['alias', 'parameter by alias $ref'],
+      ['cycle', 'parameter by cyclic $ref'],
+      ['missing', 'parameter by missing $ref'],
+    ]) {
+      if (params.some((p) => JSON.stringify(p).includes(`/${kind}-`))) {
+        states.add(state);
+      }
     }
     for (const method of exported) {
       if (
@@ -926,6 +986,74 @@ const constructed = [
     build: (generated: History): History => ({
       ...generated,
       twins: noTwins,
+      refKind: 'path',
+      exports: withExports(generated, 2),
+      manual: [
+        {
+          ...item(
+            2,
+            true,
+            { get: { ...bare, declares: [false, true], refs: true } },
+            [true, false]
+          ),
+          pathRefs: true,
+        },
+      ],
+    }),
+  },
+  {
+    name: 'parameter by alias $ref',
+    enters: [
+      'manual parameter by $ref',
+      'path-level parameter by $ref',
+      'parameter by alias $ref',
+    ],
+    build: (generated: History): History => ({
+      ...generated,
+      twins: noTwins,
+      refKind: 'alias',
+      exports: withExports(generated, 2),
+      manual: [
+        {
+          ...item(
+            2,
+            true,
+            { get: { ...bare, declares: [false, true], refs: true } },
+            [true, false]
+          ),
+          pathRefs: true,
+        },
+      ],
+    }),
+  },
+  {
+    name: 'parameter by cyclic $ref',
+    enters: ['parameter by cyclic $ref', 'manual op filled'],
+    build: (generated: History): History => ({
+      ...generated,
+      twins: noTwins,
+      refKind: 'cycle',
+      exports: withExports(generated, 2),
+      manual: [
+        {
+          ...item(
+            2,
+            true,
+            { get: { ...bare, declares: [false, true], refs: true } },
+            [true, false]
+          ),
+          pathRefs: true,
+        },
+      ],
+    }),
+  },
+  {
+    name: 'parameter by missing $ref',
+    enters: ['parameter by missing $ref', 'manual op filled'],
+    build: (generated: History): History => ({
+      ...generated,
+      twins: noTwins,
+      refKind: 'missing',
       exports: withExports(generated, 2),
       manual: [
         {
@@ -1032,7 +1160,7 @@ oracleProperty({
   id: 'auto-doc-merge/required-fields-filled',
   law: {
     statement:
-      'For every manual operation of an exported method, a missing responses becomes the generated default response, and each {name} that neither the operation nor the manual path item declares, inline or by a local #/components/parameters $ref, gets a required string path parameter after the manual ones; a method without a handler is not filled.',
+      'For every manual operation of an exported method, a missing responses becomes the generated default response, and each {name} that neither the operation nor the manual path item declares, inline or by a local #/components/parameters $ref that resolves (a cyclic or missing reference declares nothing), gets a required string path parameter after the manual ones; a method without a handler is not filled.',
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -1051,6 +1179,49 @@ oracleProperty({
           get: { description: 'manual get 0' },
         },
       })),
+    },
+    {
+      name: 'parameter declared by alias $ref repeated',
+      law: LAW_FILLED,
+      history: { constructed: 'parameter by alias $ref' },
+      corrupt: editPaths((paths) => {
+        const item = paths['/api/users/{userId}/posts/{pid}'] ?? {};
+        const get = item.get ?? {};
+        return {
+          ...paths,
+          '/api/users/{userId}/posts/{pid}': {
+            ...item,
+            get: {
+              ...get,
+              parameters: [
+                ...((get.parameters as unknown[] | undefined) ?? []),
+                pathParameter('pid', 'string'),
+              ],
+            },
+          },
+        };
+      }),
+    },
+    {
+      name: 'cyclic $ref taken as declared',
+      law: LAW_FILLED,
+      history: { constructed: 'parameter by cyclic $ref' },
+      corrupt: editPaths((paths) => {
+        const item = paths['/api/users/{userId}/posts/{pid}'] ?? {};
+        const get = item.get ?? {};
+        return {
+          ...paths,
+          '/api/users/{userId}/posts/{pid}': {
+            ...item,
+            get: {
+              ...get,
+              parameters: (
+                (get.parameters as unknown[] | undefined) ?? []
+              ).slice(0, -1),
+            },
+          },
+        };
+      }),
     },
     {
       name: 'parameter declared by $ref repeated',

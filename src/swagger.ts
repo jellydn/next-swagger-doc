@@ -27,9 +27,10 @@ export type SwaggerOptions = Options & {
   /** Generate basic OpenAPI operations from App Router route files. */
   autoDoc?: boolean | AutoDocOptions;
   /**
-   * Glob compiled files under `.next/server`.
+   * Glob compiled files under `.next/server` (without a leading `src/`).
    * Default: only when the source API folder is missing and Next.js is not
-   * currently compiling (standalone / runtime fallback).
+   * currently compiling. Next.js 16 Turbopack output holds no handlers or
+   * JSDoc, so standalone servers should load a build-time `specFile`.
    */
   scanBuildOutput?: boolean;
 };

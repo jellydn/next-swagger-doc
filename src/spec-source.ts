@@ -47,7 +47,8 @@ export function shouldScanBuildDirectory({
 /**
  * Discover where route documentation can live for a set of folders.
  *
- * Owns the Next.js build-output layout (`.next/server/<folder>`) and the
+ * Owns the Next.js build-output layout (`.next/server/<folder>`, without a
+ * leading `src/`) and the
  * public static-docs directory, so consumers don't re-derive them.
  */
 export function discoverSpecLocations(
@@ -56,7 +57,10 @@ export function discoverSpecLocations(
 ): SpecLocations {
   return {
     sourceDirs: folders.map((folder) => join(cwd, folder)),
-    buildDirs: folders.map((folder) => join(cwd, '.next/server', folder)),
+    // `next build` writes `src/app` and `src/pages` routes without `src/`.
+    buildDirs: folders.map((folder) =>
+      join(cwd, '.next/server', folder.replace(/^src\//, ''))
+    ),
     publicDir: join(cwd, 'public'),
   };
 }

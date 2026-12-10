@@ -205,7 +205,9 @@ const spec = createSwaggerSpec({
 });
 ```
 
-If `specFile` is missing at runtime, `autoDoc` still documents compiled `route.js` handlers under `.next/server` (paths and methods only; JSDoc comments are stripped from compiled output). You can also set `outputFile` to write the spec when source files are present.
+A spec written at build time is the only supported way to document a standalone server. Do not rely on `autoDoc` to read compiled routes: Next.js 16 (Turbopack) writes each `route.js` under `.next/server` as a small loader with no exported handlers and no JSDoc, so the scan finds nothing in it. You can also set `outputFile` to write the spec when source files are present.
+
+Compiled routes are read from `.next/server/<apiFolder>`, without a leading `src/`, because `next build` writes `src/app/api` routes to `.next/server/app/api`.
 
 ### swagger-ui-react Strict Mode warning
 

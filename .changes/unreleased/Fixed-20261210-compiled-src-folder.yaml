@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'Compiled routes of a `src/app` or `src/pages` `apiFolder` are read from `.next/server` without `src/`, where `next build` writes them; the standalone docs now point to a build-time `specFile` only'
+time: 2026-12-10T11:00:00.000000+08:00

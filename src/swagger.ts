@@ -29,8 +29,8 @@ export type SwaggerOptions = Options & {
   /**
    * Glob compiled files under `.next/server` (without a leading `src/`).
    * Default: only when the source API folder is missing and Next.js is not
-   * currently compiling. Next.js 16 Turbopack output holds no handlers or
-   * JSDoc, so standalone servers should load a build-time `specFile`.
+   * currently compiling. Next.js 16 output (Turbopack or webpack) holds no
+   * ES exports or JSDoc, so standalone servers should load a build-time `specFile`.
    */
   scanBuildOutput?: boolean;
 };

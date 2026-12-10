@@ -55,9 +55,10 @@ its origin and holds a `@swagger` block with a path that names it too, and
 judges folders without `src`, and the location check judges `src/` folders,
 so each failure names one law.
 
-Limits: the route files are written by hand. Real Next.js 16 Turbopack output
-is a loader stub with no ES exports and no JSDoc, so the scan reads nothing
-from it; this oracle checks which folders are read, not what `next build`
+Limits: the route files are written by hand. Real Next.js 16 output has no
+ES exports and no JSDoc: Turbopack writes a loader stub, and `--webpack` a
+minified CommonJS bundle whose handlers are getters (`GET:()=>d`). The scan
+reads nothing from either; this oracle checks which folders are read, not what `next build`
 writes. An `apiFolder` outside `app` or `pages` has no compiled output in
 Next.js, so its compiled location is not promised. Schema folders, absolute
 paths, and a leading `./` are not generated. The autoDoc merge inside
@@ -90,7 +91,7 @@ const GATE_AUTHORITY =
 const LOCATION_AUTHORITY =
   'Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-10: compiled routes of a src/ apiFolder are read from .next/server without src/ (next build 16.4.5 writes src/app/api/hello/route.js to .next/server/app/api/hello/route.js)';
 const LIMITS =
-  'Hand-written compiled files, not Turbopack stubs; apiFolder starts with app or pages, optionally under src; no schema folders, absolute paths, or leading ./; autoDoc merge not checked.';
+  'Hand-written compiled files, not Next.js 16 Turbopack or webpack output; apiFolder starts with app or pages, optionally under src; no schema folders, absolute paths, or leading ./; autoDoc merge not checked.';
 
 // The phases that rewrite .next (src/spec-source.ts doc comment), plus
 // phases that do not, and no phase.

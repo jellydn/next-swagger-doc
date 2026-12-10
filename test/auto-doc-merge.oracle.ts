@@ -71,8 +71,10 @@ glob, are not generated. A trailing-slash manual path and a `$ref` path item
 are not decided, so they are not generated. A `$ref` outside
 `#/components/parameters`, or to a missing component, is not generated: it
 declares nothing. Twin folders with two catch-alls at one level are not
-generated, because Next.js rejects them. Only GET, POST, PUT, PATCH, and
-DELETE are used.
+generated, because Next.js rejects them. Which route folder's operation wins
+a method that both twin folders export is not checked: after the rename the
+two operations differ only in the generated `summary` text, which is not
+promised. Only GET, POST, PUT, PATCH, and DELETE are used.
 
 Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-05: a manual path that
 renames parameters, and generated operations that override manual path-level
@@ -100,7 +102,7 @@ import { createSwaggerSpec } from '../src/index';
 const AUTHORITY =
   'README.md "Automatic App Router Documentation": "Manual operations take precedence over generated ones"; OpenAPI 3.0.3 Paths Object and Path Templating; decisions by Huynh Duc Dung (GitHub jellydn), 2026-12-05 and 2026-12-10';
 const LIMITS =
-  'Generated summary text and response text are not promised; manual paths come from one JSDoc block; no trailing-slash or $ref path item; $ref parameters only to existing #/components/parameters; five methods only.';
+  'Generated summary text and response text are not promised; manual paths come from one JSDoc block; no trailing-slash or $ref path item; $ref parameters only to existing #/components/parameters; which twin folder wins a shared method is not checked (only the summary differs); five methods only.';
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 type Method = (typeof METHODS)[number];

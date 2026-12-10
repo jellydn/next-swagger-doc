@@ -210,7 +210,7 @@ const spec = createSwaggerSpec({
 });
 ```
 
-A spec written at build time is the only supported way to document a standalone server. Do not rely on `autoDoc` to read compiled routes: Next.js 16 (Turbopack) writes each `route.js` under `.next/server` as a small loader with no exported handlers and no JSDoc, so the scan finds nothing in it. You can also set `outputFile` to write the spec when source files are present.
+A spec written at build time is the only supported way to document a standalone server. Do not rely on `autoDoc` to read compiled routes: Next.js 16 writes each `route.js` under `.next/server` without ES exports or JSDoc (a small loader with Turbopack, a minified CommonJS bundle with `next build --webpack`), so the scan finds nothing in it. You can also set `outputFile` to write the spec when source files are present.
 
 Compiled routes are read from `.next/server/<apiFolder>`, without a leading `src/`, because `next build` writes `src/app/api` routes to `.next/server/app/api`.
 

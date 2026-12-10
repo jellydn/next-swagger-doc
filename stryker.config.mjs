@@ -22,6 +22,8 @@ export default {
   ignorePatterns: ['!test/fixtures/.next'],
   reporters: ['clear-text', 'progress', 'html'],
   htmlReporter: { fileName: 'reports/mutation/index.html' },
-  // Low starting bar: fail only on a large drop, then raise it over time.
-  thresholds: { high: 80, low: 60, break: 50 },
+  // Score is 98.8%; the one survivor is the static initSync() mutant that a
+  // child-process test kills outside Stryker's view. Break at 90 so a real
+  // test gap fails the run but a stray timeout or new edge case does not.
+  thresholds: { high: 95, low: 90, break: 90 },
 };

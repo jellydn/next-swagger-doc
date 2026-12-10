@@ -6,9 +6,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -22,6 +24,7 @@ import {
 } from '../src';
 import { mergeAutoDoc } from '../src/merge-auto-doc';
 import { routeToOpenApiPaths } from '../src/route-path';
+import { getExportedMethods } from '../src/route-parser';
 import { writeCliSpec } from '../src/cli-write';
 import { discoverSpecLocations } from '../src/spec-source';
 
@@ -523,6 +526,104 @@ describe('routeToOpenApiPaths', () => {
     expect(routeToOpenApiPaths('app/api', ['@modal', 'users'])).toEqual([
       '/api/users',
     ]);
+  });
+
+  // Next.js treats a segment as a group or dynamic only when the whole segment
+  // is wrapped in () or []; partly bracketed names are static folders.
+  it('keeps partly bracketed segments as static path segments', () => {
+    const segments = [
+      'v(2)',
+      '(beta)v',
+      'v[id]',
+      '[id]v',
+      'v[...slug]',
+      '[...slug]v',
+      'v[[...slug]]',
+      '[[...slug]]v',
+    ];
+    for (const segment of segments) {
+      expect(routeToOpenApiPaths('app/api', [segment])).toEqual([
+        `/api/${segment}`,
+      ]);
+    }
+  });
+
+  it('ignores empty parts and backslashes in the api folder', () => {
+    expect(routeToOpenApiPaths('app/api/', ['users'])).toEqual(['/api/users']);
+    expect(routeToOpenApiPaths('src\\app\\api', ['users'])).toEqual([
+      '/api/users',
+    ]);
+  });
+
+  it('keeps folders below a nested pages root', () => {
+    expect(routeToOpenApiPaths('src/pages/api/v1', ['users'])).toEqual([
+      '/api/v1/users',
+    ]);
+  });
+
+  it('uses the last folder name when there is no app or pages root', () => {
+    expect(routeToOpenApiPaths('src/server/handlers', ['users'])).toEqual([
+      '/handlers/users',
+    ]);
+    expect(routeToOpenApiPaths('', ['users'])).toEqual(['/api/users']);
+  });
+});
+
+describe('getExportedMethods', () => {
+  it('returns lowercase methods for exported HTTP handlers only', () => {
+    const source = [
+      'export async function GET() {}',
+      'export const POST = () => {};',
+      'export function helper() {}',
+    ].join('\n');
+    expect(getExportedMethods(source)).toEqual(['get', 'post']);
+  });
+
+  it('warns with the file name and skips a file that does not parse', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(getExportedMethods('export {', 'app/api/broken/route.ts')).toEqual(
+        []
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toBe(
+        'next-swagger-doc: failed to parse route source (app/api/broken/route.ts), skipping file'
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Vite initializes the shared es-module-lexer instance, so only a plain Node
+  // process shows whether route-parser initializes the lexer itself.
+  it('initializes the lexer when loaded outside Vitest', () => {
+    const script = [
+      "const { getExportedMethods } = await import(process.argv[1]);",
+      "console.log(JSON.stringify(getExportedMethods('export function GET() {}')));",
+    ].join('\n');
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        script,
+        pathToFileURL(join(process.cwd(), 'src/route-parser.ts')).href,
+      ],
+      { encoding: 'utf8' }
+    );
+    expect(result.stdout.trim(), result.stderr).toBe('["get"]');
+  });
+
+  it('omits the location from the warning when no file name is given', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(getExportedMethods('export {')).toEqual([]);
+      expect(warn.mock.calls[0]?.[0]).toBe(
+        'next-swagger-doc: failed to parse route source, skipping file'
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

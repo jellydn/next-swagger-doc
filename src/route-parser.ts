@@ -23,7 +23,7 @@ export function getExportedMethods(
   source: string,
   sourceName?: string
 ): string[] {
-  let exportSpecifiers: readonly ExportSpecifier[] = [];
+  let exportSpecifiers: readonly ExportSpecifier[];
   try {
     [, exportSpecifiers] = parse(source);
   } catch (error) {

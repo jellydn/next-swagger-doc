@@ -1,5 +1,9 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  test: { globals: true },
+  // A failed Stryker run can leave sandbox copies of the tests in .stryker-tmp.
+  test: {
+    globals: true,
+    exclude: [...configDefaults.exclude, '.stryker-tmp/**'],
+  },
 });

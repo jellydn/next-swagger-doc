@@ -29,6 +29,7 @@ raise the published library's Node.js 20 runtime floor.
 | Install | `pnpm install` |
 | Test | `pnpm test` |
 | Coverage | `pnpm coverage` |
+| Mutation test (manual/nightly) | `pnpm test:mutation` |
 | Lint | `pnpm lint` |
 | Format check | `pnpm format` |
 | Build | `pnpm build` |

@@ -1,0 +1,40 @@
+name: Mutation Testing
+
+on:
+  schedule:
+    - cron: "0 19 * * *" # nightly, 03:00 Asia/Singapore
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stryker:
+    name: Stryker (route logic)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Same pnpm invocation as AGENTS.md, since Corepack may not support pnpm 12.
+      - name: Install dependencies
+        run: npm exec --yes --package=pnpm@12.16.1 -- pnpm install --frozen-lockfile
+
+      - name: Run Stryker
+        run: npm exec --yes --package=pnpm@12.16.1 -- pnpm test:mutation
+
+      - name: Upload HTML report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: mutation-report
+          path: reports/mutation/
+          if-no-files-found: ignore

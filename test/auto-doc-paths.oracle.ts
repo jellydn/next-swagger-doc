@@ -68,7 +68,8 @@ failure names one law.
 
 Limits: intercepting folders (`(.)x`, `(..)x`, `(...)x`) and `%5F` folders
 are not generated, because what URL their route handlers have is not decided.
-`route.mts`, `route.mjs`, and the other extensions that `isRouteFile` accepts
+An `apiFolder` written with a leading `./`, a doubled `/`, or a trailing
+`/` names the same folder and gives the same paths. `route.mts`, `route.mjs`, and the other extensions that `isRouteFile` accepts
 outside Next.js's default `pageExtensions` are not generated, for the same
 reason. `apiFolder` is relative and uses `/`; Pages Router roots, absolute
 paths, and backslashes are not covered. A source with a syntax error that
@@ -88,6 +89,8 @@ adopted, and a private `_folder` route or an inner `app`/`pages` folder in an
 Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-05: the router root
 fallback stays as it is, and a route file that es-module-lexer rejects is
 skipped with a warning.
+Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-10: a leading `./` and
+doubled or trailing separators in `apiFolder` do not change the router root.
 */ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -102,11 +105,11 @@ import fc from 'fast-check';
 import { extractApiInfo, generateAutoDoc } from '../src/index';
 
 const AUTHORITY =
-  'README.md "Automatic App Router Documentation" (lines 153-157); Next.js docs, Project structure: Dynamic routes, Route groups and private folders, Parallel and Intercepted Routes; decision by Huynh Duc Dung (GitHub jellydn), 2026-12-05';
+  'README.md "Automatic App Router Documentation" (lines 153-157); Next.js docs, Project structure: Dynamic routes, Route groups and private folders, Parallel and Intercepted Routes; decision by Huynh Duc Dung (GitHub jellydn), 2026-12-05 and 2026-12-10';
 const LIMITS =
-  'No intercepting or %5F folders, no route.mts/.mjs files, relative "/" apiFolder only, only four lexer-rejected sources, no compiled .next routes; path order, summary, and responses are not promised.';
+  'No intercepting or %5F folders, no route.mts/.mjs files, relative "/" apiFolder only (a leading ./, doubled and trailing / are generated), only four lexer-rejected sources, no compiled .next routes; path order, summary, and responses are not promised.';
 const FALLBACK_AUTHORITY =
-  'Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-05: the router root fallback in src/route-path.ts stays as it is';
+  'Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-05: the router root fallback in src/route-path.ts stays as it is; decision 2026-12-10: a leading ./ and doubled or trailing / do not change the router root';
 const PARSE_AUTHORITY =
   'Decision by Huynh Duc Dung (GitHub jellydn), 2026-12-05: a route file that es-module-lexer rejects is skipped with a warning (src/route-parser.ts comment and console.warn)';
 
@@ -140,6 +143,10 @@ type History = {
   appRoot: boolean;
   apiInner: string[];
   trailingSlash: boolean;
+  /** Write apiFolder with a leading `./`. */
+  leadingDot: boolean;
+  /** Write the first separator of apiFolder as `//`. */
+  doubledSlash: boolean;
   folderExists: boolean;
   /** Call extractApiInfo without cwd, so it reads process.cwd(). */
   defaultCwd: boolean;
@@ -205,6 +212,8 @@ const historyArbitrary: fc.Arbitrary<History> = fc.record({
     { maxLength: 2 }
   ),
   trailingSlash: fc.boolean(),
+  leadingDot: fc.boolean(),
+  doubledSlash: fc.boolean(),
   folderExists: fc.boolean(),
   defaultCwd: fc.boolean(),
   routes: fc.array(routeArbitrary, { maxLength: 4 }),
@@ -290,7 +299,8 @@ function resolve(history: History): Plan {
   ];
   const apiSegments = written.length > 0 ? written : ['api'];
   return {
-    apiFolder: `${apiSegments.join('/')}${history.trailingSlash ? '/' : ''}`,
+    // Every spelling names the same folder (decision by jellydn, 2026-12-10).
+    apiFolder: `${history.leadingDot ? './' : ''}${apiSegments.join(history.doubledSlash ? '//' : '/')}${history.trailingSlash ? '/' : ''}`,
     apiSegments,
     defaultCwd: history.defaultCwd,
     folderExists: history.folderExists,
@@ -599,6 +609,7 @@ const STATES = [
   'broken private route',
   'missing apiFolder',
   'default cwd',
+  'dotted root with inner app',
 ] as const;
 
 function reached(plan: Plan): string[] {
@@ -676,6 +687,14 @@ function reached(plan: Plan): string[] {
   }
   if (plan.defaultCwd && hasRoutes) {
     states.push('default cwd');
+  }
+  if (
+    hasRoutes &&
+    !fallback &&
+    plan.apiFolder.startsWith('./') &&
+    tail.some(isRoot)
+  ) {
+    states.push('dotted root with inner app');
   }
   return states;
 }
@@ -865,6 +884,18 @@ const constructed = [
     }),
   },
   {
+    name: 'dotted root with inner app',
+    enters: ['app or pages inside apiFolder', 'dotted root with inner app'],
+    build: (generated: History): History => ({
+      ...open(generated),
+      src: true,
+      leadingDot: true,
+      doubledSlash: true,
+      apiInner: ['api', 'app'],
+      routes: [route(['users'])],
+    }),
+  },
+  {
     name: 'missing apiFolder',
     enters: ['missing apiFolder'],
     build: (generated: History): History => ({
@@ -901,7 +932,7 @@ oracleProperty({
   id: 'auto-doc-paths/path-translation',
   law: {
     statement:
-      'For every route file under an apiFolder that starts with app or pages (after an optional src), that no private folder contains, and that exports a handler, the spec has exactly its Next.js URLs: that leading folder is the router root, (group) and @slot folders leave no segment, [x] and [...x] become {x}, and [[...x]] gives the URL without it and the URL with {x}.',
+      'For every route file under an apiFolder that starts with app or pages (after an optional src, and written with or without a leading ./ or doubled or trailing /), that no private folder contains, and that exports a handler, the spec has exactly its Next.js URLs: that leading folder is the router root, (group) and @slot folders leave no segment, [x] and [...x] become {x}, and [[...x]] gives the URL without it and the URL with {x}.',
     authority: AUTHORITY,
     limits: LIMITS,
   },
@@ -909,6 +940,12 @@ oracleProperty({
   check: pathCheck(LAW_PATHS, false),
   owns: ['src/auto-doc.ts#extractApiInfo', 'src/auto-doc.ts#generateAutoDoc'],
   calibrations: [
+    {
+      name: 'dotted apiFolder falls back to the inner app',
+      law: LAW_PATHS,
+      history: { constructed: 'dotted root with inner app' },
+      corrupt: withPaths({ '/users': { get: {} } }),
+    },
     {
       name: 'inner app folder taken as the router root',
       law: LAW_PATHS,

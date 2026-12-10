@@ -43,7 +43,10 @@ export function routeToOpenApiPaths(
 }
 
 function getApiSegments(apiFolder: string): string[] {
-  const normalizedFolder = apiFolder.split(/[\\/]/).filter(Boolean);
+  // `./app/api` and `app//api/` name the same folder as `app/api`.
+  const normalizedFolder = apiFolder
+    .split(/[\\/]/)
+    .filter((segment) => segment !== '' && segment !== '.');
   // The router root is the leading `app` or `pages` folder, optionally under
   // `src`; any later folder with that name is an ordinary URL segment.
   const leadingIndex = normalizedFolder[0] === 'src' ? 1 : 0;

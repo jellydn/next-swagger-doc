@@ -1,0 +1,3 @@
+kind: Fixed
+body: '`autoDoc` reads an `apiFolder` written with a leading `./` (such as `./src/app/api/app/users`) with the same router root as its plain spelling'
+time: 2026-12-10T12:30:00.000000+08:00

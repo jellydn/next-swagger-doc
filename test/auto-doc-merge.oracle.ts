@@ -385,13 +385,15 @@ const LAW_GENERATED = 'generated fills the rest';
 const LAW_PATH_FIELDS = 'manual path-level fields are kept';
 const LAW_NO_THROW = 'no throw';
 
-/** The operations both sides have, so each law judges only its own field. */
+/** Every expected operation; a missing one reads as an empty operation, so its law fails. */
 function eachOp(paths: Paths, expected: Expected) {
   return Object.entries(expected).flatMap(([path, item]) =>
-    Object.entries(item.ops).flatMap(([method, op]) => {
-      const actual = paths[path]?.[method];
-      return actual ? [{ path, method, op: op as ExpectedOp, actual }] : [];
-    })
+    Object.entries(item.ops).map(([method, op]) => ({
+      path,
+      method,
+      op: op as ExpectedOp,
+      actual: (paths[path]?.[method] ?? {}) as Json,
+    }))
   );
 }
 
@@ -541,13 +543,28 @@ function checkPathFields(
         ([key]) => !(METHODS as readonly string[]).includes(key)
       )
     );
+  const methodsOf = (item: object) =>
+    Object.keys(item)
+      .filter((key) => (METHODS as readonly string[]).includes(key))
+      .sort();
   return (
     differs(
       'path items',
       LAW_PATH_FIELDS,
       Object.fromEntries(shared.map((p) => [p, fieldsOf(paths[p] ?? {})])),
       Object.fromEntries(shared.map((p) => [p, expected[p]?.fields ?? {}]))
-    ) ?? pass
+    ) ??
+    // An operation is a field of the path item too: none may be added.
+    differs(
+      'path items',
+      LAW_PATH_FIELDS,
+      Object.fromEntries(shared.map((p) => [p, methodsOf(paths[p] ?? {})])),
+      Object.fromEntries(
+        shared.map((p) => [p, methodsOf(expected[p]?.ops ?? {})])
+      ),
+      'the path item has an operation the model does not owe'
+    ) ??
+    pass
   );
 }
 
@@ -838,6 +855,15 @@ oracleProperty({
   owns: ['src/merge-auto-doc.ts#mergeAutoDoc'],
   calibrations: [
     {
+      name: 'generated post missing from its path',
+      law: LAW_GENERATED,
+      history: { constructed: 'renamed manual path' },
+      corrupt: editPaths((paths) => {
+        const { post: _, ...rest } = paths['/api/users/{userId}'] ?? {};
+        return { ...paths, '/api/users/{userId}': rest };
+      }),
+    },
+    {
       name: 'generated post keeps the generated name',
       law: LAW_GENERATED,
       history: { constructed: 'renamed manual path' },
@@ -867,6 +893,18 @@ oracleProperty({
   check: checkPathFields,
   owns: ['src/merge-auto-doc.ts#mergeAutoDoc'],
   calibrations: [
+    {
+      name: 'operation added to a path item',
+      law: LAW_PATH_FIELDS,
+      history: { constructed: 'renamed manual path' },
+      corrupt: editPaths((paths) => ({
+        ...paths,
+        '/api/users/{userId}': {
+          ...paths['/api/users/{userId}'],
+          put: { responses: { 200: { description: 'ok' } } },
+        },
+      })),
+    },
     {
       name: 'path-level parameters dropped',
       law: LAW_PATH_FIELDS,

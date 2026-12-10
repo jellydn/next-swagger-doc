@@ -160,7 +160,9 @@ operation metadata. Manual operations take precedence over generated ones.
 A manual path that only renames parameters (`/api/users/{userId}` for
 `app/api/users/[id]`) replaces the generated path, and generated operations
 use its parameter names. A manual operation without `responses` or path
-parameters gets them from the generated operation.
+parameters gets them from the generated operation. When several manual paths
+differ only in parameter names, the first one wins and the others are dropped,
+so document every manual method of that path under one template.
 
 ```javascript
 const spec = createSwaggerSpec({

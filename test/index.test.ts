@@ -524,6 +524,46 @@ describe('routeToOpenApiPaths', () => {
       '/api/users',
     ]);
   });
+
+  // Next.js treats a segment as a group or dynamic only when the whole segment
+  // is wrapped in () or []; partly bracketed names are static folders.
+  it('keeps partly bracketed segments as static path segments', () => {
+    const segments = [
+      'v(2)',
+      '(beta)v',
+      'v[id]',
+      '[id]v',
+      'v[...slug]',
+      '[...slug]v',
+      'v[[...slug]]',
+      '[[...slug]]v',
+    ];
+    for (const segment of segments) {
+      expect(routeToOpenApiPaths('app/api', [segment])).toEqual([
+        `/api/${segment}`,
+      ]);
+    }
+  });
+
+  it('ignores empty parts and backslashes in the api folder', () => {
+    expect(routeToOpenApiPaths('app/api/', ['users'])).toEqual(['/api/users']);
+    expect(routeToOpenApiPaths('src\\app\\api', ['users'])).toEqual([
+      '/api/users',
+    ]);
+  });
+
+  it('keeps folders below a nested pages root', () => {
+    expect(routeToOpenApiPaths('src/pages/api/v1', ['users'])).toEqual([
+      '/api/v1/users',
+    ]);
+  });
+
+  it('uses the last folder name when there is no app or pages root', () => {
+    expect(routeToOpenApiPaths('src/server/handlers', ['users'])).toEqual([
+      '/handlers/users',
+    ]);
+    expect(routeToOpenApiPaths('', ['users'])).toEqual(['/api/users']);
+  });
 });
 
 describe('discoverSpecLocations', () => {

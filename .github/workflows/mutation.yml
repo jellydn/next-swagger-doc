@@ -33,7 +33,7 @@ jobs:
 
       - name: Upload HTML report
         if: always()
-        uses: actions/upload-artifact@v5.0.0
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: mutation-report
           path: reports/mutation/
